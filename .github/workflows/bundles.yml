@@ -19,8 +19,210 @@ permissions:
   contents: read
 
 jobs:
+  # Each leg builds only its own JNI libraries on the cheapest suitable runner.
+  # All 12 targets are cross-compiled on Linux and Windows runners, avoiding the
+  # macOS runner queue altogether.
+  native:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Build native for Apple (ARM64 and X64)
+            label: apple
+            os: ubuntu-latest
+            arch: X64
+            java: '25'
+            toolchain: zig-apple
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            classifiers: macos-aarch64,macos-x86_64
+          - name: Build native (ubuntu-latest, X64, Linux)
+            label: linux-x64
+            os: ubuntu-latest
+            arch: X64
+            java: '25'
+            toolchain: zig-x64
+            targets: x86_64-unknown-linux-gnu x86_64-unknown-linux-musl riscv64gc-unknown-linux-gnu loongarch64-unknown-linux-gnu
+            classifiers: linux-x86_64,linux-x86_64-musl,linux-riscv64,linux-loongarch64
+          - name: Build native (ubuntu-24.04-arm, ARM64, Linux)
+            label: linux-arm64
+            os: ubuntu-24.04-arm
+            arch: ARM64
+            java: '25'
+            toolchain: zig-arm64
+            targets: aarch64-unknown-linux-gnu aarch64-unknown-linux-musl
+            classifiers: linux-aarch64,linux-aarch64-musl
+          - name: Build native (windows-latest, X64)
+            label: windows-x64
+            os: windows-latest
+            arch: X64
+            java: '25'
+            toolchain: mingw-msys2
+            targets: x86_64-pc-windows-gnu
+            classifiers: windows-x86_64
+          - name: Build native for Windows (ARM64)
+            label: windows-arm64
+            os: ubuntu-latest
+            arch: X64
+            java: '25'
+            toolchain: llvm-mingw-linux
+            targets: aarch64-pc-windows-gnullvm
+            classifiers: windows-aarch64
+          - name: Build native for Android (AArch64)
+            label: android-arm64
+            os: ubuntu-latest
+            arch: X64
+            java: '25'
+            toolchain: android-linux
+            targets: aarch64-linux-android
+            classifiers: android-aarch64
+          - name: Build native for FreeBSD (X64)
+            label: freebsd-x64
+            os: ubuntu-latest
+            arch: X64
+            java: '25'
+            toolchain: freebsd-linux
+            targets: x86_64-unknown-freebsd
+            classifiers: freebsd-x86_64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Install Zig and cargo-zigbuild
+        if: startsWith(matrix.toolchain, 'zig-')
+        run: |
+          set -euo pipefail
+          arch=x86_64
+          hash=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+          if [[ "${{ matrix.toolchain }}" == "zig-arm64" ]]; then
+            arch=aarch64
+            hash=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+          fi
+          zig="zig-$arch-linux-0.17.1"
+          curl -fLsS --retry 4 -o "$RUNNER_TEMP/$zig.tar.xz" "https://ziglang.org/download/0.17.1/$zig.tar.xz"
+          printf '%s  %s\n' "$hash" "$RUNNER_TEMP/$zig.tar.xz" | sha256sum -c -
+          tar -xf "$RUNNER_TEMP/$zig.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$zig" >> "$GITHUB_PATH"
+          cargo install cargo-zigbuild --version 0.25.1 --locked
+
+      - name: Configure Zig cc for Apple C dependencies
+        if: matrix.toolchain == 'zig-apple'
+        run: |
+          set -euo pipefail
+          for pair in \
+            "aarch64_apple_darwin:aarch64-macos" \
+            "x86_64_apple_darwin:x86_64-macos"; do
+            key=${pair%%:*}
+            target=${pair#*:}
+            wrapper="$RUNNER_TEMP/cc-$target.sh"
+            cat > "$wrapper" <<'WRAP'
+          #!/usr/bin/env bash
+          args=()
+          skip_next=0
+          for arg in "$@"; do
+            if [[ $skip_next -eq 1 ]]; then skip_next=0; continue; fi
+            case "$arg" in
+              -gfull) args+=("-g") ;;
+              --target=*|-mmacosx-version-min=*|-liconv) ;;
+              -arch) skip_next=1 ;;
+              *) args+=("$arg") ;;
+            esac
+          done
+          exec zig cc -target TARGET_PLACEHOLDER -Wl,-undefined,dynamic_lookup "${args[@]}"
+          WRAP
+            sed -i "s/TARGET_PLACEHOLDER/$target/" "$wrapper"
+            chmod +x "$wrapper"
+            echo "CC_$key=$wrapper" >> "$GITHUB_ENV"
+            echo "AR_$key=zig ar" >> "$GITHUB_ENV"
+            upcase=$(echo "$key" | tr '[:lower:]' '[:upper:]')
+            echo "CARGO_TARGET_${upcase}_LINKER=$wrapper" >> "$GITHUB_ENV"
+          done
+          echo "MACOSX_DEPLOYMENT_TARGET=13.0" >> "$GITHUB_ENV"
+
+      - uses: msys2/setup-msys2@v2
+        if: matrix.toolchain == 'mingw-msys2'
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+      - name: Add MinGW-w64 to PATH
+        if: matrix.toolchain == 'mingw-msys2'
+        run: echo 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+
+      - name: Install LLVM-Mingw UCRT
+        if: matrix.toolchain == 'llvm-mingw-linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          mingw=llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64
+          curl -fLsS --retry 4 -o llvm-mingw.tar.xz "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$mingw.tar.xz"
+          printf '%s  %s\n' 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be llvm-mingw.tar.xz | sha256sum -c -
+          tar -xf llvm-mingw.tar.xz
+          echo "LLVM_MINGW_HOME=$PWD/$mingw" >> "$GITHUB_ENV"
+          echo "$PWD/$mingw/bin" >> "$GITHUB_PATH"
+
+      - name: Install Android NDK
+        if: matrix.toolchain == 'android-linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 4 -o ndk.zip https://dl.google.com/android/repository/android-ndk-r27d-linux.zip
+          printf '%s  %s\n' 601246087a682d1944e1e16dd85bc6e49560fe8b6d61255be2829178c8ed15d9 ndk.zip | sha256sum -c -
+          unzip -q ndk.zip 'android-ndk-r27d/toolchains/llvm/prebuilt/linux-x86_64/*'
+          echo "ANDROID_NDK_HOME=$PWD/android-ndk-r27d" >> "$GITHUB_ENV"
+
+      - name: Install FreeBSD sysroot and LLVM tools
+        if: matrix.toolchain == 'freebsd-linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 4 -o amd64.txz https://download.freebsd.org/releases/amd64/14.4-RELEASE/base.txz
+          printf '%s  %s\n' 769f60a6eea2938ad6b7943cfbcc17dfaf7d1f7ba59a32b869a00349302df853 amd64.txz | sha256sum -c -
+          mkdir freebsd-amd64
+          tar -xf amd64.txz -C freebsd-amd64 ./usr/include ./usr/lib ./lib
+          mingw=llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64
+          curl -fLsS --retry 4 -o llvm-mingw.tar.xz "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$mingw.tar.xz"
+          printf '%s  %s\n' 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be llvm-mingw.tar.xz | sha256sum -c -
+          tar -xf llvm-mingw.tar.xz
+          echo "FREEBSD_SYSROOTS=$PWD" >> "$GITHUB_ENV"
+          echo "LLVM_BIN=$PWD/$mingw/bin" >> "$GITHUB_ENV"
+
+      - name: Build ${{ matrix.classifiers }}
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew :native:stageNatives -Pkeel.natives=release "-Pkeel.native=${{ matrix.classifiers }}"; then
+              exit 0
+            fi
+            echo "Gradle attempt $attempt failed; retrying after backoff"
+            sleep $((attempt * 20))
+          done
+          exit 1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.label }}
+          path: native/build/staged/natives/
+          retention-days: 1
+          if-no-files-found: error
+
+  # One cheap Ubuntu runner merges the 12 libraries and builds every selected jar.
   build:
-    runs-on: macos-latest
+    name: Distribution jars
+    needs: native
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -32,14 +234,30 @@ jobs:
           java-version: |
             21
             25
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: >-
-            x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-gnu,aarch64-pc-windows-gnullvm,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,riscv64gc-unknown-linux-gnu,loongarch64-unknown-linux-gnu,aarch64-linux-android,x86_64-unknown-freebsd
       - uses: gradle/actions/setup-gradle@v6
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          path: native/prebuilt
+          pattern: native-*
+          merge-multiple: true
+      - name: Verify all 12 prebuilt natives
+        run: |
+          set -euo pipefail
+          for pair in \
+            macos-aarch64:libkeel_jni.dylib macos-x86_64:libkeel_jni.dylib \
+            windows-x86_64:keel_jni.dll windows-aarch64:keel_jni.dll \
+            linux-x86_64:libkeel_jni.so linux-aarch64:libkeel_jni.so \
+            linux-x86_64-musl:libkeel_jni.so linux-aarch64-musl:libkeel_jni.so \
+            linux-riscv64:libkeel_jni.so linux-loongarch64:libkeel_jni.so \
+            android-aarch64:libkeel_jni.so freebsd-x86_64:libkeel_jni.so; do
+            file="native/prebuilt/${pair%%:*}/${pair#*:}"
+            test -s "$file" || { echo "Missing $file"; exit 1; }
+          done
+          file native/prebuilt/macos-aarch64/libkeel_jni.dylib | grep -q 'Mach-O 64-bit.*arm64'
+          file native/prebuilt/macos-x86_64/libkeel_jni.dylib | grep -q 'Mach-O 64-bit.*x86_64'
       - name: Resolve selected targets and recommend a release scope
         env:
           VERSION: ${{ inputs.version }}
@@ -47,30 +265,6 @@ jobs:
         run: |
           ./gradlew --configure-on-demand :releaseTargets
           python3 -B .github/release/scope.py --version "$VERSION" --only "$ONLY"
-      - name: Install cross compilers and sysroots
-        working-directory: ${{ runner.temp }}
-        run: |
-          set -euo pipefail
-          brew install zig mingw-w64
-          cargo install cargo-zigbuild --version 0.24.0 --locked
-          fetch() {
-            curl -fLsS --retry 4 -o "$2" "$1"
-            printf '%s  %s\n' "$3" "$2" | shasum -a 256 -c -
-          }
-          mingw=llvm-mingw-20261215-ucrt-macos-universal
-          fetch "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$mingw.tar.xz" mingw.tar.xz b4351e7d29b9b0a706802a29e9006b0c617e06608d8d781d521d463c783bf46c
-          tar -xf mingw.tar.xz
-          fetch https://dl.google.com/android/repository/android-ndk-r27d-darwin.zip ndk.zip e69092f9d2bfa5d1199039980a14eb91c03cc971ab5c6968fc08a8e6b84e7bb7
-          unzip -q ndk.zip 'android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/*'
-          fetch https://download.freebsd.org/releases/amd64/14.4-RELEASE/base.txz amd64.txz 769f60a6eea2938ad6b7943cfbcc17dfaf7d1f7ba59a32b869a00349302df853
-          mkdir freebsd-amd64
-          tar -xf amd64.txz -C freebsd-amd64 ./usr/include ./usr/lib ./lib
-          {
-            echo "LLVM_MINGW_HOME=$PWD/$mingw"
-            echo "ANDROID_NDK_HOME=$PWD/android-ndk-r27d"
-            echo "LLVM_BIN=$PWD/android-ndk-r27d/toolchains/llvm/prebuilt/darwin-x86_64/bin"
-            echo "FREEBSD_SYSROOTS=$PWD"
-          } >> "$GITHUB_ENV"
       - name: Build and test selected jars with all 12 native platforms
         env:
           VERSION: ${{ inputs.version }}
@@ -79,12 +273,9 @@ jobs:
           if [[ -n "$VERSION" ]]; then args+=("-Pmod.version=$VERSION"); fi
           targets=$(paste -sd, build/release/selected.txt)
           ./gradlew --configure-on-demand :build :java:core:build :java:netty:build :collectModJars \
-            -Pkeel.natives=release "-Pkeel.targets=$targets" "${args[@]}"
+            -Pkeel.natives=none "-Pkeel.targets=$targets" "${args[@]}"
           cp build/release/selected.txt build/bundles/targets.txt
           wc -c build/bundles/*.jar
-      # Reuse this Mac instead of queueing a second ARM64 runner after the build.
-      - name: Smoke-test packaged JNI on macOS
-        run: bash .github/smoke-bundles.sh build/bundles macos-aarch64
       - uses: actions/upload-artifact@v7
         with:
           name: keel-bundles

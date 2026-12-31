@@ -42,7 +42,13 @@ val targets = mapOf(
     "android-aarch64" to "aarch64-linux-android",
     "freebsd-x86_64" to "x86_64-unknown-freebsd",
 )
-val selected = if (mode == "host") setOf(host) else targets.keys
+val nativeOnly = providers.gradleProperty("keel.native").orNull?.split(",")?.map(String::trim)?.toSet()
+if (nativeOnly != null) {
+    require(nativeOnly.isNotEmpty() && nativeOnly.all { it in targets }) {
+        "Invalid keel.native: $nativeOnly"
+    }
+}
+val selected = nativeOnly ?: if (mode == "host") setOf(host) else targets.keys
 
 fun library(platform: String) = when (platform.substringBefore('-')) {
     "windows" -> "keel_jni.dll"
@@ -126,7 +132,9 @@ val stageNatives = tasks.register<Sync>("stageNatives") {
         }
     } else {
         for (platform in selected) {
-            val task = if (platform == host) cargoBuild else crossBuilds.getValue(platform)
+            // Release builds must use the explicit target spec and linker env even
+            // when the host arch matches: Windows hosts default to MSVC, not GNU.
+            val task = if (mode == "host" && platform == host) cargoBuild else crossBuilds.getValue(platform)
             from(task) { into("natives/$platform") }
         }
     }

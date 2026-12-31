@@ -48,14 +48,37 @@ Java 17, 1.20.5–1.21.11 needs Java 21 and 26.1–26.4.1 needs Java 25. All tar
 a 64-bit JVM. Native tests on macOS ARM64 and Rosetta x86_64 are not device
 tests on other systems.
 
-## Cross-compiling on macOS
+## Building the native libraries
 
-The manual [Cross-platform jars workflow](../.github/workflows/bundles.yml)
-contains the complete Rust target list, download URLs and SHA-256 checks.
-For local builds use the same layout, with absolute paths without spaces:
+The [Cross-platform jars workflow](../.github/workflows/bundles.yml) builds
+each library on the cheapest suitable runner and then merges them:
+
+- An Ubuntu runner cross-compiles both `macos-aarch64` and `macos-x86_64` with
+  Zig 0.17.1 and a `zig cc` wrapper for C dependencies. This avoids the macOS
+  hosted runner queue completely.
+- Ubuntu x64/ARM64 runners build the Linux, Android and FreeBSD targets with
+  Zig 0.17.1, `cargo-zigbuild` 0.25.1, Android NDK r27d, LLVM-Mingw and the FreeBSD
+  14.4 amd64 sysroot.
+- The Windows x64 runner builds its own DLL with MinGW-w64. Windows ARM64 is
+  cross-compiled on Ubuntu with LLVM-Mingw UCRT to avoid the slow Windows
+  ARM64 runner.
+- A single Ubuntu job collects all 12 staged libraries into
+  `native/prebuilt/<classifier>/` and builds the distribution jars with
+  `-Pkeel.natives=none`, so no Rust toolchain is needed for packaging.
+
+The workflow contains the exact Rust target list, download URLs and SHA-256
+checks. To build only specific classifiers locally (or in CI), pass
+`-Pkeel.native` as a comma-separated list to `:native:stageNatives`:
+
+```sh
+./gradlew :native:stageNatives -Pkeel.native=macos-aarch64,macos-x86_64
+```
+
+A full local release build on macOS can still compile all 12 targets in one
+pass. Use the same toolchain layout, with absolute paths without spaces:
 
 1. Install Rust stable with the listed targets, Xcode command line tools,
-   Zig, `cargo-zigbuild` 0.24.0 and MinGW-w64. Set `LLVM_MINGW_HOME` to
+   Zig 0.17.1, `cargo-zigbuild` 0.25.1 and MinGW-w64. Set `LLVM_MINGW_HOME` to
    the extracted LLVM-MinGW UCRT distribution for ARM64 Windows.
 2. Set `ANDROID_NDK_HOME` to Android NDK r27d.
 3. Set `FREEBSD_SYSROOTS` to the parent of `freebsd-amd64/`. Extract `lib`,

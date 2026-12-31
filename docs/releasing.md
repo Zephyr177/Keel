@@ -77,7 +77,7 @@ and recovery against in-memory services with synthetic file contents.
 The target list comes from the Stonecutter projects registered by
 [Targets.kt](../build-logic/src/main/kotlin/keel/Targets.kt).
 
-To verify real [distribution JARs](native-bundles.md#cross-compiling-on-macos)
+To verify real [distribution JARs](native-bundles.md#building-the-native-libraries)
 and construct the multipart bodies locally, use the matching tag and files.
 
 ```sh
@@ -103,9 +103,10 @@ selected and skipped targets. All publishing jobs use the exact
 `targets.txt` stored with the JARs. Remote permission and catalog checks
 run only on live tags.
 
-The macOS ARM64 build runner tests the finished JARs before uploading them.
-Linux and Windows runners test the same JARs on x64 and ARM64. Windows ARM64
-uses Temurin 21 for the standalone JNI probe. All other probes use JDK 25.
+Four runners test the finished JARs before uploading them: Linux and Windows
+on x64 and ARM64. The macOS libraries are checked statically as Mach-O
+binaries before packaging. Windows ARM64 uses Temurin 21 for the standalone
+JNI probe. All other probes use JDK 25.
 Each probe checks the JVM's platform before loading the native library.
 
 ## One-time setup

@@ -13,6 +13,7 @@ remappedSrc/
 
 # Rust
 native/target/
+native/prebuilt/
 
 # IDEs
 .idea/
