@@ -76,7 +76,8 @@ def check_catalogs(jars, project):
             "Use the Modrinth project ID, not its slug")
     request("modrinth", MODRINTH + "/user")
     games = {v["version"] for v in request("modrinth", MODRINTH + "/tag/game_version")}
-    loaders = {v["name"] for v in request("modrinth", MODRINTH + "/tag/loader") if "mod" in v["supported_project_types"]}
+    loaders = {v["name"] for v in request("modrinth", MODRINTH + "/tag/loader")
+               if "mod" in v["supported_project_types"] or "plugin" in v["supported_project_types"]}
     versions = {v["name"] for v in request("curseforge", CURSEFORGE + "/game/versions")}
     missing = {"CurseForge " + name for name in CURSEFORGE_ENVIRONMENTS if name not in versions}
     for jar in jars:
@@ -84,6 +85,11 @@ def check_catalogs(jars, project):
         missing.update("Modrinth " + name for name, values in ((game, games), (loader, loaders))
                        if name not in values)
         missing.update("CurseForge " + name for name in (game, LOADERS[loader]) if name not in versions)
+        if loader == "paper":
+            # Modrinth versions list both Paper and Folia loader tags.
+            for plugin_loader in ("paper", "folia"):
+                if plugin_loader not in loaders:
+                    missing.add("Modrinth " + plugin_loader)
     require(not missing, "Unsupported metadata: " + ", ".join(sorted(missing)))
 
 

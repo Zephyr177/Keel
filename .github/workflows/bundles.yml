@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       targets:
-        description: 'Build only these selectors, e.g. 26.4.1-*,1.7.10-forge (empty builds all)'
+        description: 'Build only these selectors, e.g. 26.4.1-*,1.7.10-forge,1.21.1-paper,*-paper (empty builds all)'
         type: string
   workflow_call:
     inputs:

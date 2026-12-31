@@ -1,4 +1,5 @@
 import keel.games
+import keel.paperTargets
 
 pluginManagement {
     repositories {
@@ -18,7 +19,12 @@ plugins {
 
 rootProject.name = "keel"
 
-include(":native", ":java:core", ":java:netty")
+include(":native", ":java:core", ":java:netty", ":platform:paper")
+for (paper in paperTargets) {
+    val path = ":platform:paper:${paper.name}"
+    include(path)
+    project(path).projectDir = file("platform/paper/versions/${paper.name}")
+}
 
 stonecutter {
     for ((controller, versions) in games.groupBy { it.controller }) {

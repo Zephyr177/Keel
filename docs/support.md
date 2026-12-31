@@ -139,6 +139,33 @@ A [release bundle](native-bundles.md#runtime-requirements)
 targets 12 native platforms. A local build normally includes just the build host's
 library. A missing native library leaves vanilla TCP available.
 
+## Paper and Folia plugin targets
+
+For plugin servers, Keel ships Bukkit plugin JARs ending in `<minecraft>-paper.jar`.
+Install one in `plugins/` on a Paper server or a Folia server that implements Paper's
+API. The plugin declares `folia-supported: true` and uses Folia's global and entity
+schedulers rather than the legacy Bukkit scheduler. Plugin builds are server-only
+artifacts; ordinary Minecraft clients connect without Keel, and clients with the
+matching Keel mod use QUIC and Keel TCP.
+
+Paper publishes API artifacts for specific releases only (for example there is no
+1.21.2 or 26.1 Paper API, and the old 1.20.5 POM references an expired snapshot BOM),
+so plugin targets follow published, resolvable Paper API versions:
+
+| Minecraft | Paper API version | 64-bit Java | Terrain layout |
+|---|---|---:|---|
+| 1.20.6 | `1.20.6-R0.1-SNAPSHOT` | 21 | `NBT` |
+| 1.21, 1.21.1, 1.21.3, 1.21.4 | matching `1.21.x-R0.1-SNAPSHOT` | 21 | `NBT` |
+| 1.21.5–1.21.11 | matching `1.21.x-R0.1-SNAPSHOT` | 21 | `FIXED_PALETTES` |
+| 26.1.1, 26.1.2 | `26.1.1.build.29-alpha`, `26.1.2.build.74-stable` | 25 | `COMPACT` |
+| 26.2, 26.3 | `26.2.build.135-stable`, `26.3.build.278-stable` | 25 | `COMPACT` |
+| 26.4, 26.4.1 | `26.4.build.71-alpha`, `26.4.1.build.94-beta` | 25 | `BLOCK_BIOMES` |
+
+Verified loopback runs against real Paper 1.21.1, Paper 26.4.1, Folia 1.21.11 and
+Folia 26.3 servers covered vanilla TCP (client without Keel), Keel TCP and QUIC,
+including configuration transitions and compressed chunk reconstruction.
+CI builds representative targets and runs Paper and Folia server smoke tests.
+
 ## Transport features
 
 | Feature | QUIC over UDP | Forge TCP on 1.7.10 and 1.12.2 | Keel TCP from 1.16.5 | Vanilla TCP |

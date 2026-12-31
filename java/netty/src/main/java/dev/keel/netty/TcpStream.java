@@ -19,12 +19,17 @@ import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
 
 /** Keel frames contain the ordinary length-prefixed stream, inside the vanilla ciphers. */
-final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
+public final class TcpStream extends SimpleChannelInboundHandler<ByteBuf> {
     private final NativeSession session;
     private boolean ready;
 
     private TcpStream(NativeSession session) {
         this.session = session;
+    }
+
+    /** Whether this channel already switched from Minecraft framing to Keel frames. */
+    public static boolean installed(Channel channel) {
+        return channel.pipeline().get("keel_decode") != null;
     }
 
     static void install(Channel channel, NativeSession session, boolean server) throws NativeException {

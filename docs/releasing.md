@@ -22,6 +22,7 @@ targets = ["26.4.1-*", "1.7.10-forge"]
 |---|---|
 | `26.4.1` or `26.4.1-*` | Every available loader for that Minecraft version |
 | `*-neoforge` | NeoForge for all supported Minecraft versions |
+| `*-paper` | Paper/Folia plugin JARs for all supported Paper API targets |
 | `1.21.1-fabric` | One exact Minecraft and loader pair |
 | `all` | The full matrix, used alone |
 

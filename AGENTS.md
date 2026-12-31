@@ -10,6 +10,11 @@
   the task already passes `nogui`). Server console commands are typed into the task's stdin.
 - Dev client joining directly: `runClient --args="--quickPlayMultiplayer 127.0.0.1:25565 --username Dev"`
   (needs `online-mode=false` in `run/server.properties`).
+- Paper/Folia plugin target build: `./gradlew --configure-on-demand :platform:paper:1.21.1-paper:build`
+  (Paper targets live in `platform/paper/versions/<mc>-paper` and share `platform/paper/src`).
+- Paper/Folia live smoke test: `python3 -B .github/paper-smoke.py` (needs plugin jars and
+  test classes built first; downloads Paper/Folia servers and exercises vanilla TCP,
+  Keel TCP and QUIC clients).
 - Measurement tooling (`docs/measurement.md`): `keel-netsim` and `keel-trace` binaries in
   `native/crates/keel-tools`.
 - The trace format is defined twice: `java/netty/.../TraceWriter.java` and

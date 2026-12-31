@@ -100,3 +100,43 @@ fun verifyModJar(file: File, game: Game, loader: String) = JarFile(file).use { j
         }
     }
 }
+
+/** Verify the Bukkit/Paper plugin descriptor, entrypoint and bundled native index. */
+fun verifyPaperJar(file: File, target: String, paper: PaperTarget, version: String) = JarFile(file).use { jar ->
+    fun read(path: String): String {
+        val entry = checkNotNull(jar.getEntry(path)) { "Missing $path in $file" }
+        return jar.getInputStream(entry).bufferedReader().use { it.readText() }
+    }
+    fun hasClass(name: String) = jar.getEntry(name.replace('.', '/') + ".class") != null
+    check(jar.manifest.mainAttributes.getValue("Stonecutter-Node-Project") == target) {
+        "Wrong Stonecutter target in $file"
+    }
+    val plugin = read("plugin.yml")
+    val lines = plugin.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toList()
+    fun value(key: String): String? = lines.firstOrNull { it.startsWith("$key:") }?.substringAfter(':')?.trim()?.removeSurrounding("'")
+    check(value("name") == "Keel") { "Incorrect plugin name in $file" }
+    check(value("version") == version) { "Incorrect plugin version in $file" }
+    check(value("main") == "dev.keel.paper.KeelPaperPlugin") { "Incorrect plugin main class in $file" }
+    check(hasClass("dev.keel.paper.KeelPaperPlugin")) { "Missing plugin main class in $file" }
+    check(value("api-version") == paper.apiVersion) { "Incorrect api-version in $file" }
+    check(lines.any { it == "folia-supported: true" }) { "Missing folia-supported flag in $file" }
+    val metadata = read("keel-paper.properties")
+    check("minecraft=${paper.minecraft}" in metadata) { "Incorrect minecraft version in $file" }
+    check("apiVersion=${paper.apiVersion}" in metadata) { "Incorrect API version in $file" }
+    check("terrain=${paper.terrain.name}" in metadata) { "Incorrect terrain layout in $file" }
+    check(jar.getEntry("LICENSE_keel") != null && jar.getEntry("NOTICE_keel") != null) {
+        "Missing license notices in $file"
+    }
+    val prefix = "natives/keel/"
+    val index = read(prefix + "index.properties").split("\n").filter { it.isNotBlank() }
+    check(index.isNotEmpty()) { "Empty native index in $file" }
+    for (entry in index) {
+        check(Regex("[a-z0-9_-]+=\\d+ [1-9]\\d* [a-f0-9]{64}").matches(entry)) {
+            "Invalid native index entry in $file"
+        }
+    }
+    for (cpu in index.map { it.substringBefore('=').split('-')[1] }.distinct()) {
+        val entry = jar.getEntry(prefix + cpu + ".xz")
+        check(entry != null && entry.size > 0) { "Missing native archive for $cpu in $file" }
+    }
+}

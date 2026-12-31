@@ -48,6 +48,8 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
             reason = "compression already active";
         } else if (channel.pipeline().get("splitter") == null || channel.pipeline().get("prepender") == null) {
             reason = "missing packet framing handlers";
+        } else if (channel.pipeline().get(NAME) != null) {
+            reason = "login query already armed";
         } else {
             return true;
         }
@@ -61,11 +63,42 @@ public final class TcpLogin extends SimpleChannelInboundHandler<ByteBuf> {
         return query(channel, config, false);
     }
 
+    /**
+     * Stops waiting for an answer without switching framing. A late answer is passed
+     * through as an ordinary packet, so vanilla login can continue after a timeout.
+     */
+    public static void abort(Channel channel, CompletableFuture<Void> waiting) {
+        if (channel.eventLoop().inEventLoop()) {
+            removeIfWaiting(channel);
+            waiting.complete(null);
+        } else {
+            try {
+                channel.eventLoop().execute(() -> {
+                    removeIfWaiting(channel);
+                    waiting.complete(null);
+                });
+            } catch (RuntimeException ignored) {
+                waiting.complete(null);
+            }
+        }
+    }
+
+    private static void removeIfWaiting(Channel channel) {
+        TcpLogin handler = (TcpLogin) channel.pipeline().get(NAME);
+        if (handler != null && handler.waiting != null && !handler.waiting.isDone()) {
+            channel.pipeline().remove(NAME);
+        }
+    }
+
     /** Early NeoForge expects an index and channel identifier inside unknown query payloads. */
     public static CompletableFuture<Void> query(Channel channel, KeelConfig config, boolean neoForgeEnvelope) {
         CompletableFuture<Void> waiting = new CompletableFuture<>();
+        if (!enabled(channel, config)) {
+            waiting.complete(null);
+            return waiting;
+        }
         channel.eventLoop().execute(() -> {
-            if (!channel.isActive() || !compatible(channel)) {
+            if (waiting.isDone() || !enabled(channel, config) || !channel.isActive() || !compatible(channel)) {
                 waiting.complete(null);
                 return;
             }

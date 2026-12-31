@@ -10,7 +10,7 @@ from pathlib import Path
 
 NUMBER = r"(?:0|[1-9][0-9]*)"
 TAG = re.compile(rf"v({NUMBER}\.{NUMBER}\.{NUMBER})(?:-(alpha|beta|rc)\.({NUMBER}))?")
-LOADERS = {"fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge"}
+LOADERS = {"fabric": "Fabric", "forge": "Forge", "neoforge": "NeoForge", "paper": "Paper"}
 CURSEFORGE_ENVIRONMENTS = ("Client", "Server")
 NATIVES = set("""
 macos-aarch64 macos-x86_64 windows-x86_64 windows-aarch64 linux-x86_64 linux-aarch64
@@ -58,34 +58,46 @@ class Jar:
     sha512: str = ""
 
     def metadata(self, release, project_id):
-        game, loader = self.target.split("-")
+        game, loader = self.target.rsplit("-", 1)
         name = f"Keel {release.version} | {game} {LOADERS[loader]}"
+        paper = loader == "paper"
         return {
             "github": {"name": self.filename, "sha256": self.sha256},
             "modrinth": {
                 "project_id": project_id, "name": name,
                 "version_number": f"{release.version}+{self.target}",
                 "version_type": release.channel, "changelog": release.notes,
-                "game_versions": [game], "loaders": [loader], "dependencies": [],
-                "environment": "client_or_server_prefers_both",
+                "game_versions": [game], "loaders": ["paper", "folia"] if paper else [loader],
+                "dependencies": [],
+                "environment": "server_only" if paper else "client_or_server_prefers_both",
                 "featured": False, "file_parts": ["file"], "primary_file": "file",
             },
             "curseforge": {
                 "displayName": name, "releaseType": release.channel,
-                "gameVersionNames": [game, LOADERS[loader], *CURSEFORGE_ENVIRONMENTS],
+                "gameVersionNames": ([game, LOADERS[loader], "Server"] if paper
+                                     else [game, LOADERS[loader], *CURSEFORGE_ENVIRONMENTS]),
                 "changelog": release.notes, "changelogType": "markdown",
             },
         }
 
 
 def verify_jar(path, target, version):
-    game, loader = target.split("-")
+    game, loader = target.rsplit("-", 1)
     with zipfile.ZipFile(path) as jar:
         require(jar.testzip() is None, "Corrupt JAR")
         require(len(set(jar.namelist())) == len(jar.namelist()), "Duplicate JAR entries")
         manifest = jar.read("META-INF/MANIFEST.MF").decode().splitlines()
         require(f"Stonecutter-Node-Project: {target}" in manifest, "Wrong Stonecutter target")
-        if loader == "fabric":
+        if loader == "paper":
+            plugin = jar.read("plugin.yml").decode()
+            lines = {line.strip() for line in plugin.splitlines() if line.strip()}
+            require("name: Keel" in lines, "Incorrect plugin name")
+            require(f"version: '{version}+{target}'" in lines or f"version: {version}+{target}" in lines,
+                    "Incorrect plugin version")
+            require("folia-supported: true" in lines, "Plugin must declare Folia support")
+            require("dev/keel/paper/KeelPaperPlugin.class" in jar.namelist(), "Missing plugin main class")
+            correct = True
+        elif loader == "fabric":
             mod = json.loads(jar.read("fabric.mod.json"))
             correct = mod["id"] == "keel" and mod["version"] == f"{version}+{target}"
         elif "mcmod.info" in jar.namelist():
@@ -125,7 +137,7 @@ def select(targets, selection):
     names = targets.split()
     require(names and len(set(names)) == len(names), "Empty or duplicate build targets")
     for name in names:
-        require(re.fullmatch(r"\d+(?:\.\d+){1,2}-(fabric|forge|neoforge)", name), f"Invalid target {name}")
+        require(re.fullmatch(r"\d+(?:\.\d+){1,2}-(fabric|forge|neoforge|paper)", name), f"Invalid target {name}")
     if selection in ("", "all"):
         return names
     selected = set()

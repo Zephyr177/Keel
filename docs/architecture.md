@@ -596,6 +596,48 @@ The JNI layer registers its natives explicitly and caches every class and method
 matters under mod loaders. Panics become `NativeException`s. If the library fails
 to load, Minecraft can still use vanilla TCP.
 
+## Paper and Folia plugin
+
+`platform/paper` packages the Java 8 runtime (`java/core`, `java/netty`) into a Bukkit
+plugin JAR (`dev.keel.paper.KeelPaperPlugin`) per Paper API target. It has no Mixin
+dependency: injection uses Netty pipelines and JDK dynamic proxies.
+
+**Channel installation.** The plugin registers with Paper's
+`ChannelInitializeListenerHolder` and also scans existing `Connection` instances.
+Each remote server channel gets stream/packet metrics (`keel_metrics`), a capture
+handler after `splitter` that records the login username, packet hooks around
+`packet_handler` and a serialization hook between `encoder` and `prepender`. Keel's
+`ChunkCache`, `PlayCompression` and `TrafficFeed` handlers are the same classes used
+by the mod loaders.
+
+**QUIC.** The plugin opens a QUIC endpoint on `quic.port` (or the server port) and runs
+`Connection.configureSerialization` plus a server `Connection` with
+`ServerHandshakePacketListenerImpl` once `QuicChannel` accepts the Keel hello. On
+Paper the connection is queued into `ServerConnectionListener.pending`; on Folia it
+is registered with `RegionizedServer.getInstance().addConnection(...)` so Folia's
+regionized connection ticker drives `Connection.tick()`.
+
+**Keel TCP upgrade.** Vanilla `handlePreLogin` events only run on the async pre-login
+thread on Paper/Folia. `AsyncPlayerPreLoginEvent` matches the channel captured from
+the login hello by username and address, sends `TcpLogin.query` and waits up to two
+seconds (aborting cleanly to vanilla framing via `TcpLogin.abort` on timeout). Once
+`TcpStream` switches framing, the plugin swaps `Connection.channel` to a
+`PaperPipelineProxy` until disconnect.
+
+**Encryption and compression outside Keel frames.** `PaperPipelineProxy` intercepts
+`addBefore(..., "decrypt"/"encrypt", ...)` on `Connection.channel.pipeline()`. On
+`QuicChannel` it adapts Paper's native cipher wrapper (`VelocityCipher` on 1.21.x,
+`CrumpleCipher` on 26.x) through `FrameCipher` and applies it to compressed Keel frame
+bytes. On Keel TCP it inserts the cipher handlers outside `keel_decode`/`keel_encode`.
+Vanilla `compress`/`decompress` installation through the proxy is ignored and
+outgoing login compression packets on active Keel channels are dropped, keeping
+vanilla zlib out of the Keel session.
+
+**Folia threading.** Configuration, traffic totals and native state never use the
+legacy Bukkit scheduler. `PaperTraffic` samples on the `GlobalRegionScheduler` and
+publishes per-player HUD records on each `EntityScheduler`. Netty handler changes
+always run on the channel's event loop.
+
 ## Repository layout
 
 | Path | Contents |
@@ -606,6 +648,7 @@ to load, Minecraft can still use vanilla TCP.
 | `native/build.gradle.kts`    | Builds JNI libraries and packs [per-CPU archives](native-bundles.md) under `natives/keel/` |
 | `java/core`                  | Loader-independent runtime, Java 8 |
 | `java/netty`                 | Netty integration, Java 8 |
+| `platform/paper`             | Paper/Folia plugin entrypoint, pipeline hooks and target builds |
 | `platform/modern`            | Fabric, Forge and NeoForge entrypoints, mixins and resources |
 | `platform/legacy`            | Java 8 Forge and Fabric entrypoints, LaunchWrapper transformers and 1.16.5 mixins |
 | `build-logic`                | Gradle convention plugins |

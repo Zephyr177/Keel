@@ -2,7 +2,7 @@
 
 [Installation](../README.md#installation) · [Diagnostics](measurement.md) · [Native platforms](native-bundles.md#runtime-requirements)
 
-Keel creates `config/keel.properties` on first launch. Each client and server has its
+Keel creates `config/keel.properties` on first launch (`plugins/Keel/keel.properties` for the Paper/Folia plugin). Each client and server has its
 own file. Edit the existing keys, save and restart the affected game or server.
 The defaults work for a direct connection with TCP and UDP on the game port.
 

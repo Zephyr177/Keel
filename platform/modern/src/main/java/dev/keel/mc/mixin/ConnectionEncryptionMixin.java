@@ -2,8 +2,11 @@ package dev.keel.mc.mixin;
 
 import dev.keel.netty.ConnectionMetrics;
 import dev.keel.netty.QuicChannel;
+import dev.keel.netty.TcpStream;
 import io.netty.channel.Channel;
 import net.minecraft.network.Connection;
+import net.minecraft.network.CipherDecoder;
+import net.minecraft.network.CipherEncoder;
 //? if loginoptions {
 /*import net.minecraft.util.crypto.CryptException;
 import net.minecraft.util.crypto.StreamCryptoUtils;
@@ -65,6 +68,10 @@ abstract class ConnectionEncryptionMixin {
         if (channel instanceof QuicChannel quic) {
             quic.enableInboundEncryption(decrypt);
             ci.cancel();
+        } else if (TcpStream.installed(channel)) {
+            // Paper may negotiate Keel TCP before this release applies login options.
+            channel.pipeline().addBefore("keel_decode", "decrypt", new CipherDecoder(decrypt));
+            ci.cancel();
         }
     }
 
@@ -73,6 +80,9 @@ abstract class ConnectionEncryptionMixin {
         if (channel instanceof QuicChannel quic) {
             quic.enableOutboundEncryption(encrypt);
             ci.cancel();
+        } else if (TcpStream.installed(channel)) {
+            channel.pipeline().addBefore("keel_encode", "encrypt", new CipherEncoder(encrypt));
+            ci.cancel();
         }
     }
     *///?} else {
@@ -80,6 +90,15 @@ abstract class ConnectionEncryptionMixin {
     private void keel$encryptFrames(Cipher decrypt, Cipher encrypt, CallbackInfo ci) {
         if (channel instanceof QuicChannel quic) {
             quic.enableEncryption(decrypt, encrypt);
+            //? if <26.2 {
+            encrypted = true;
+            //?}
+            ci.cancel();
+        } else if (TcpStream.installed(channel)) {
+            // Keep Keel framing inside Minecraft's stream ciphers when a server negotiates
+            // the TCP upgrade before sending its encryption transition.
+            channel.pipeline().addBefore("keel_decode", "decrypt", new CipherDecoder(decrypt));
+            channel.pipeline().addBefore("keel_encode", "encrypt", new CipherEncoder(encrypt));
             //? if <26.2 {
             encrypted = true;
             //?}

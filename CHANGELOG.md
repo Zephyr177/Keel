@@ -2,7 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- Added Paper and Folia server plugin builds (`*-paper.jar`) for supported Paper API releases from 1.20.6 through 26.4.1, with `folia-supported: true`, Folia-compatible global/entity schedulers and `/keel` commands. Vanilla clients connect over ordinary TCP while Keel clients use QUIC or Keel TCP.
+- Added CI builds, release target selection and Paper/Folia smoke tests for the plugin targets.
+
 ### Fixed
+
+- Fixed Keel TCP encryption ordering on clients when a server (such as Paper) applies encryption before or after the Keel TCP switch, keeping Minecraft ciphers outside Keel framing.
 
 - Fixed QUIC logins hanging or disconnecting with Krypton, Krypton Reno and Krypton FNP, including Minecraft 26.4's separate encryption keys for each direction.
 - Fixed `VarInt too big` disconnects while loading terrain with Krypton and its Forge and NeoForge ports. Keel clients now read sync packets from 2 MiB through 8 MiB when Packet Fixer or Krypton's own encoder writes a four-byte length.

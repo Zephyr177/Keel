@@ -56,13 +56,13 @@ def impact(path, catalog, games=None):
             source = relative.split("/")[1]
             if relative == "src/forge/resources/pack.mcmeta":
                 return "Forge and NeoForge pack metadata", matching(controller=controller) - matching(source="fabric")
-            if source in ("fabric", "forge", "neoforge"):
+            if source in ("fabric", "forge", "neoforge", "paper"):
                 return f"{controller} {source} sources", matching(controller=controller, source=source)
             if "/launchwrapper/" in relative:
                 return "LaunchWrapper", matching(launchWrapper=True)
             if relative.endswith("/TrackingOrderMixin.java"):
                 return "Modern tracking without batch acknowledgements", matching(controller=controller, chunkBatches=False)
-        if controller in ("modern", "legacy"):
+        if controller in ("modern", "legacy", "paper"):
             return f"Shared {controller} platform", matching(controller=controller)
     return "Shared runtime, build logic or unclassified changes", set(catalog)
 

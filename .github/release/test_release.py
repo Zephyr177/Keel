@@ -47,6 +47,41 @@ class Planning(unittest.TestCase):
             with self.assertRaises(ValueError):
                 plan(VERSION, targets, selection)
 
+    def test_paper_targets_plan_and_metadata(self):
+        targets = "1.20.6-paper\n1.21.1-paper\n26.4.1-paper\n"
+        jars = plan(VERSION, targets, "*-paper")
+        self.assertEqual(len(jars), 3)
+        meta = jars[0].metadata(VERSION, "test")
+        self.assertEqual(meta["modrinth"]["loaders"], ["paper", "folia"])
+        self.assertEqual(meta["modrinth"]["environment"], "server_only")
+        self.assertEqual(meta["curseforge"]["gameVersionNames"], ["1.20.6", "Paper", "Server"])
+        with self.assertRaises(ValueError):
+            plan(VERSION, targets, "*-spigot")
+
+    def test_paper_archive_gate(self):
+        target = "1.21.1-paper"
+        version = VERSION.version + "+" + target
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / f"keel-{version}.jar"
+            for supported in (True, False):
+                with zipfile.ZipFile(path, "w") as jar:
+                    jar.writestr("META-INF/MANIFEST.MF", "Stonecutter-Node-Project: " + target)
+                    plugin = f"name: Keel\nversion: '{version}'\nmain: dev.keel.paper.KeelPaperPlugin\n"
+                    if supported:
+                        plugin += "folia-supported: true\n"
+                    jar.writestr("plugin.yml", plugin)
+                    jar.writestr("dev/keel/paper/KeelPaperPlugin.class", b"\xca\xfe\xba\xbe")
+                    jar.writestr("natives/keel/index.properties",
+                                 "\n".join(f"{n}=0 1 " + "a" * 64 for n in NATIVES))
+                    for cpu in {name.split("-")[1] for name in NATIVES}:
+                        jar.writestr(f"natives/keel/{cpu}.xz", b"x")
+                if supported:
+                    self.assertEqual(plan(VERSION, target, "", root)[0].target, target)
+                else:
+                    with self.assertRaisesRegex(ValueError, "Folia"):
+                        plan(VERSION, target, "", root)
+
     def test_archive_gate_and_offline_simulation(self):
         with tempfile.TemporaryDirectory() as tmp, patch("services.build_opener") as network:
             root = Path(tmp)

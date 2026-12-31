@@ -12,7 +12,7 @@ public final class KeelSession {
 
     private KeelSession() {}
 
-    static NativeSession create(KeelConfig settings, boolean server, boolean quic) throws NativeException {
+    public static NativeSession create(KeelConfig settings, boolean server, boolean quic) throws NativeException {
         int offer = NativeSession.CAPABILITY_COMPACT_UPLINK;
         if (settings.serverTrafficSupported()) offer |= NativeSession.CAPABILITY_SERVER_TRAFFIC;
         if (settings.chunkCacheEnabled()) offer |= NativeSession.CAPABILITY_CHUNK_CACHE;

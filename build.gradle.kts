@@ -1,6 +1,7 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import keel.gameFor
+import keel.paperFor
 
 plugins { base }
 
@@ -41,7 +42,8 @@ tasks.register<Exec>("generateModIcon") {
     )
 }
 
-val modProjects = project(":platform:modern").subprojects + project(":platform:legacy").subprojects
+val modProjects = project(":platform:modern").subprojects + project(":platform:legacy").subprojects +
+    project(":platform:paper").subprojects
 val modNodes = modProjects.associateBy { it.name }.toSortedMap()
 check(modNodes.isNotEmpty() && modNodes.size == modProjects.size) { "Empty or duplicate Minecraft targets" }
 
@@ -86,15 +88,26 @@ tasks.register("releaseTargets") {
     group = "distribution"
     val names = modNodes.keys.toList()
     val catalog = JsonOutput.toJson(names.associateWith { target ->
-        val game = gameFor(target)
-        val loader = target.substringAfterLast('-')
-        mapOf(
-            "controller" to game.controller,
-            "source" to game.platform(loader),
-            "script" to if (game.controller == "modern") game.buildScript(loader) else "build.gradle.kts",
-            "chunkBatches" to game.api.chunkBatches,
-            "launchWrapper" to game.launchWrapper,
-        )
+        val paper = paperFor(target)
+        if (paper != null) {
+            mapOf(
+                "controller" to paper.controller,
+                "source" to paper.source,
+                "script" to paper.script,
+                "chunkBatches" to false,
+                "launchWrapper" to false,
+            )
+        } else {
+            val game = gameFor(target)
+            val loader = target.substringAfterLast('-')
+            mapOf(
+                "controller" to game.controller,
+                "source" to game.platform(loader),
+                "script" to if (game.controller == "modern") game.buildScript(loader) else "build.gradle.kts",
+                "chunkBatches" to game.api.chunkBatches,
+                "launchWrapper" to game.launchWrapper,
+            )
+        }
     })
     val output = layout.buildDirectory.file("release/targets.txt")
     val metadata = layout.buildDirectory.file("release/catalog.json")

@@ -60,6 +60,8 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     private int capabilities;
     private Cipher decrypt;
     private Cipher encrypt;
+    private FrameCipher decryptFrames;
+    private FrameCipher encryptFrames;
     private ScheduledFuture<?> timeout;
     private boolean writePaused;
     private boolean manualRead;
@@ -196,12 +198,13 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     /** Login extensions can run twice or follow vanilla. Never restart an active cipher stream. */
     public boolean encryptionEnabled() {
         if (!loop.inEventLoop()) throw new IllegalStateException("Encryption state belongs to the event loop");
-        return decrypt != null && encrypt != null;
+        return (decrypt != null || decryptFrames != null) && (encrypt != null || encryptFrames != null);
     }
 
     /** Install Minecraft's stream ciphers at the login boundary, outside the zstd session. */
     public void enableEncryption(Cipher decrypt, Cipher encrypt) {
-        if (!loop.inEventLoop() || this.encrypt != null || this.decrypt != null) {
+        if (!loop.inEventLoop() || this.encrypt != null || this.decrypt != null
+                || encryptFrames != null || decryptFrames != null) {
             throw new IllegalStateException("Invalid QUIC encryption transition");
         }
         this.decrypt = java.util.Objects.requireNonNull(decrypt);
@@ -209,17 +212,47 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
     }
 
     public void enableInboundEncryption(Cipher cipher) {
-        if (!loop.inEventLoop() || decrypt != null) throw new IllegalStateException("Invalid inbound cipher transition");
+        if (!loop.inEventLoop() || decrypt != null || decryptFrames != null) {
+            throw new IllegalStateException("Invalid inbound cipher transition");
+        }
         decrypt = java.util.Objects.requireNonNull(cipher);
     }
 
     public void enableOutboundEncryption(Cipher cipher) {
-        if (!loop.inEventLoop() || encrypt != null) throw new IllegalStateException("Invalid outbound cipher transition");
+        if (!loop.inEventLoop() || encrypt != null || encryptFrames != null) {
+            throw new IllegalStateException("Invalid outbound cipher transition");
+        }
         // Protocol 778 writes its cleartext acknowledgement during a read. Flush it
         // past the consolidator before applying the cipher to subsequent writes.
         pipeline().context("keel_flush").flush();
         if (!isOpen() || writePaused) throw new IllegalStateException("Pending QUIC login writes");
         encrypt = java.util.Objects.requireNonNull(cipher);
+    }
+
+    /** Install platform-provided stream ciphers, e.g. Paper's native cipher wrappers. */
+    public void enableEncryption(FrameCipher decrypt, FrameCipher encrypt) {
+        if (!loop.inEventLoop() || this.encrypt != null || this.decrypt != null
+                || encryptFrames != null || decryptFrames != null) {
+            throw new IllegalStateException("Invalid QUIC encryption transition");
+        }
+        this.decryptFrames = java.util.Objects.requireNonNull(decrypt);
+        this.encryptFrames = java.util.Objects.requireNonNull(encrypt);
+    }
+
+    public void enableInboundEncryption(FrameCipher cipher) {
+        if (!loop.inEventLoop() || decrypt != null || decryptFrames != null) {
+            throw new IllegalStateException("Invalid inbound cipher transition");
+        }
+        decryptFrames = java.util.Objects.requireNonNull(cipher);
+    }
+
+    public void enableOutboundEncryption(FrameCipher cipher) {
+        if (!loop.inEventLoop() || encrypt != null || encryptFrames != null) {
+            throw new IllegalStateException("Invalid outbound cipher transition");
+        }
+        pipeline().context("keel_flush").flush();
+        if (!isOpen() || writePaused) throw new IllegalStateException("Pending QUIC login writes");
+        encryptFrames = java.util.Objects.requireNonNull(cipher);
     }
 
     private static ByteBuffer transform(Cipher cipher, ByteBuffer input, ByteBuf output) throws IOException {
@@ -242,12 +275,21 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
         int count;
         try {
             int length = bytes.readableBytes();
-            if (decrypt == null) {
+            if (decrypt == null && decryptFrames == null) {
                 count = session.read(bytes.nioBuffer(), 0, length);
-            } else {
+            } else if (decrypt != null) {
                 ByteBuf plain = alloc().directBuffer(length);
                 try {
                     count = session.read(transform(decrypt, bytes.nioBuffer(), plain), 0, length);
+                } finally {
+                    plain.release();
+                }
+            } else {
+                ByteBuf plain = alloc().directBuffer(length);
+                try {
+                    plain.writeBytes(bytes, bytes.readerIndex(), length);
+                    decryptFrames.transform(plain.nioBuffer(0, length), 0, length);
+                    count = session.read(plain.nioBuffer(0, length), 0, length);
                 } finally {
                     plain.release();
                 }
@@ -370,7 +412,7 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
 
     private void encode(ByteBuffer data, int length, boolean terrain) throws IOException {
         long started = System.nanoTime();
-        if (encrypt == null) {
+        if (encrypt == null && encryptFrames == null) {
             int written = connection.writeSession(session, data, terrain);
             wireBytesSent += Math.abs(written);
             writePaused = written < 0;
@@ -388,15 +430,18 @@ public final class QuicChannel extends AbstractChannel implements QuicConnection
             try {
                 ByteBuffer buffer = wire.nioBuffer(0, count);
                 session.drainWire(buffer, 0, count);
-                if (encrypt == null) {
+                if (encrypt == null && encryptFrames == null) {
                     writePaused = connection.send(buffer);
-                } else {
+                } else if (encrypt != null) {
                     ByteBuf encrypted = alloc().directBuffer(count);
                     try {
                         writePaused = connection.send(transform(encrypt, buffer, encrypted));
                     } finally {
                         encrypted.release();
                     }
+                } else {
+                    encryptFrames.transform(buffer, 0, count);
+                    writePaused = connection.send(buffer);
                 }
                 wireBytesSent += count;
             } finally {

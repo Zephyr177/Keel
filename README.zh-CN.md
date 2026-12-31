@@ -40,6 +40,10 @@
 2. 保留原有 TCP 端口。要使用 QUIC，还需在防火墙和端口映射中放行同端口的 UDP，通常为 `25565`。
 3. 重启两端，照常进服。按 **F3** 查看连接方式。显示 **QUIC** 或 **Keel TCP** 就表示优化已生效。
 
+### Paper 与 Folia 服务端
+
+使用 Paper 或 Folia 服务端时，把以 `-paper.jar` 结尾的插件版（例如 `keel-0.1.0+1.21.1-paper.jar`）放进 `plugins/` 并重启服务器即可。未安装 Keel 的原版客户端照常通过原版 TCP 进服；客户端 `mods/` 里装了对应版本 Keel 的玩家会自动使用 QUIC 和 Keel TCP。Folia 服务端直接支持（`folia-supported: true`）。插件配置文件位于 `plugins/Keel/keel.properties`，控制台或有 `keel.admin` 权限的管理员可执行 `/keel` 命令。
+
 ## 版本与协议支持
 
 长期适配目标为 1.7.10、1.12.2 和 1.16.5 至 26.4.1 之间的正式版。下表列出开发分支目前已支持的版本。
@@ -55,6 +59,7 @@
 | 1.20.5、1.21.2 | Fabric、NeoForge | 21 |
 | 1.20.6、1.21～1.21.1、1.21.3～1.21.11 | Fabric、Forge、NeoForge | 21 |
 | 26.1～26.4.1 | Fabric、Forge、NeoForge | 25 |
+| 1.20.6～26.4.1（部分正式版） | Paper、Folia 插件（放入 `plugins/`） | 21 / 25 |
 
 Keel 不支持跨版本联机。已发布版本请以发布说明为准。[验证范围](docs/support.md#build-validation) · [加载器版本要求](docs/support.md#loader-versions) · [各协议支持的功能](docs/support.md#transport-features)
 
@@ -77,7 +82,9 @@ Keel 不支持跨版本联机。已发布版本请以发布说明为准。[验�
 
 **断线后角色安全吗？** QUIC 检测到超时或连接重置后，默认最多尝试恢复 15 秒。角色仍可能受伤。主动退出、被踢或服务器重启会结束会话。
 
-**配置文件在哪？** 首次启动后编辑 `config/keel.properties`，重启对应端生效。公网服务器请保持 [`online-mode=true`](docs/protocol.md#security)。地形缓存默认开启，客户端可能向服务器发送缓存标识。[缓存与隐私](docs/configuration.md#storage-and-privacy)
+**支持 Paper 或 Folia 吗？** 支持，作为服务端插件安装（`plugins/` 放入 `*-paper.jar`）。客户端不必安装插件；原版客户端走普通 TCP，Keel 客户端自动走 QUIC 或 Keel TCP。在 Folia 上任务使用全局调度器和实体调度器执行。
+
+**配置文件在哪？** 首次启动后编辑 `config/keel.properties`（Paper/Folia 插件端为 `plugins/Keel/keel.properties`），重启对应端生效。公网服务器请保持 [`online-mode=true`](docs/protocol.md#security)。地形缓存默认开启，客户端可能向服务器发送缓存标识。[缓存与隐私](docs/configuration.md#storage-and-privacy)
 
 ## 更多文档
 

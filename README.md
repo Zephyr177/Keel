@@ -40,6 +40,10 @@ When [32 players joined together](docs/benchmarks/multiplayer.md#transport-compa
 2. Keep the Minecraft TCP port open. For QUIC, allow UDP on the same port (usually `25565`) in your firewall and port forwarding rules.
 3. Restart both sides and join as usual. Press **F3** in the world. **QUIC** or **Keel TCP** means Keel is active.
 
+### Paper and Folia servers
+
+For Paper or Folia, put a plugin build ending in `-paper.jar` (for example `keel-0.1.0+1.21.1-paper.jar`) in `plugins/` and restart the server. Players on ordinary Minecraft clients without Keel join normally over vanilla TCP. Players with the matching Keel mod in their client `mods/` folder use QUIC and Keel TCP automatically. Folia servers are supported directly (`folia-supported: true`). The plugin's configuration is `plugins/Keel/keel.properties` and `/keel` works from console or with `keel.admin` permission.
+
 ## Version and protocol support
 
 Our long-term targets are 1.7.10, 1.12.2 and the releases from 1.16.5 through 26.4.1. The table lists the builds available on the development branch today.
@@ -55,6 +59,7 @@ Our long-term targets are 1.7.10, 1.12.2 and the releases from 1.16.5 through 26
 | 1.20.5, 1.21.2 | Fabric, NeoForge | 21 |
 | 1.20.6, 1.21–1.21.1, 1.21.3–1.21.11 | Fabric, Forge, NeoForge | 21 |
 | 26.1–26.4.1 | Fabric, Forge, NeoForge | 25 |
+| 1.20.6–26.4.1 (selected releases) | Paper, Folia (plugin in `plugins/`) | 21 / 25 |
 
 Keel does not translate between Minecraft versions. Check the release notes for published builds. [Build validation](docs/support.md#build-validation) · [Loader requirements](docs/support.md#loader-versions) · [Features by protocol](docs/support.md#transport-features)
 
@@ -77,7 +82,9 @@ Server operators can run `/keel stats` to check each player's connection and tra
 
 **Is my player safe during an outage?** You can still take damage. By default, QUIC tries to restore the session for up to 15 seconds after a timeout or reset. Quitting, kicks and server restarts end the session.
 
-**Where are the settings?** After the first launch, edit `config/keel.properties` and restart that client or server. Keep [`online-mode=true`](docs/protocol.md#security) on public servers. Terrain caching is on by default and clients can send cache identifiers to the server. [Storage and privacy](docs/configuration.md#storage-and-privacy)
+**Does it work on Paper or Folia?** Yes, as a server plugin (`*-paper.jar` in `plugins/`). Plugin clients are not required; vanilla clients connect over ordinary TCP, and Keel clients get QUIC and Keel TCP. On Folia, tasks use Folia's global and entity schedulers.
+
+**Where are the settings?** After the first launch, edit `config/keel.properties` (or `plugins/Keel/keel.properties` on Paper/Folia) and restart that client or server. Keep [`online-mode=true`](docs/protocol.md#security) on public servers. Terrain caching is on by default and clients can send cache identifiers to the server. [Storage and privacy](docs/configuration.md#storage-and-privacy)
 
 ## More documentation
 

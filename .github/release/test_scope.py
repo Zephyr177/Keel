@@ -106,6 +106,26 @@ class Advice(unittest.TestCase):
                      "platform/modern/src/test/java/Test.java", ".github/workflows/ci.yml"):
             self.assertFalse(affected(path))
 
+    def test_paper_targets_impact_and_selectors(self):
+        catalog = dict(CATALOG)
+        catalog["1.21.1-paper"] = node("paper", "paper")
+        catalog["1.21.11-paper"] = node("paper", "paper")
+        names = "\n".join(catalog)
+
+        self.assertEqual(select(names, "*-paper"), ["1.21.1-paper", "1.21.11-paper"])
+        self.assertIn("1.21.1-paper", select(names, "1.21.1-*"))
+        self.assertIn("*-paper", scope.selectors({"1.21.1-paper", "1.21.11-paper"}, catalog))
+
+        def affected(path):
+            return scope.impact(path, catalog)[1]
+
+        expected_paper = {"1.21.1-paper", "1.21.11-paper"}
+        self.assertEqual(affected("platform/paper/src/main/java/dev/keel/paper/PaperNetwork.java"), expected_paper)
+        self.assertEqual(affected("platform/paper/build.gradle.kts"), expected_paper)
+        self.assertEqual(affected("platform/paper/versions/1.21.1-paper/gradle.properties"), {"1.21.1-paper"})
+        self.assertEqual(affected("platform/modern/src/main/java/dev/keel/mc/mixin/ConnectionEncryptionMixin.java"),
+                         {"1.20.1-neoforge", "1.21.1-fabric", "1.21.1-forge", "1.21.1-neoforge"})
+
     def test_git_diff_from_previous_tag(self):
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
             def git(*args):

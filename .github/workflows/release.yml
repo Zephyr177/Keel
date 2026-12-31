@@ -10,7 +10,7 @@ on:
         type: string
         required: true
       targets:
-        description: 'Override release.toml for simulation, e.g. 26.4.1-*,1.7.10-forge'
+        description: 'Override release.toml for simulation, e.g. 26.4.1-*,1.7.10-forge,1.21.1-paper,*-paper'
         type: string
 
 permissions:

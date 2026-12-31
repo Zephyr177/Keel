@@ -1,0 +1,17 @@
+name: Keel
+version: '${version}'
+main: dev.keel.paper.KeelPaperPlugin
+api-version: '${apiVersion}'
+folia-supported: true
+author: ${author}
+description: ${description}
+website: ${sources}
+commands:
+  keel:
+    description: Keel connection diagnostics and traffic statistics
+    usage: /keel status|stats|diagnose|packets [sent|received]|payloads|trace start|stop|status
+    permission: keel.admin
+permissions:
+  keel.admin:
+    description: Allows using Keel diagnostic commands
+    default: op

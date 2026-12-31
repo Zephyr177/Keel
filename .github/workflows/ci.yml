@@ -65,3 +65,36 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 -B .github/release/scope.py --recommend --base "$BASE"
+
+  paper-plugins:
+    name: Paper and Folia plugins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build and test representative Paper/Folia targets
+        run: >-
+          ./gradlew --configure-on-demand
+          :platform:paper:1.20.6-paper:build
+          :platform:paper:1.21.1-paper:build
+          :platform:paper:1.21.11-paper:build
+          :platform:paper:26.3-paper:build
+          :platform:paper:26.4.1-paper:build
+      - name: Verify Paper 1.21.1, Paper 26.4.1 and Folia 1.21.11 communication
+        run: >-
+          python3 -B .github/paper-smoke.py
+          --target paper:1.21.1 --target paper:26.4.1 --target folia:1.21.11
+          --version 1.21.1-paper

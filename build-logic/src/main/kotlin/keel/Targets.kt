@@ -125,3 +125,45 @@ val games = listOf(
 )
 
 fun gameFor(target: String) = games.single { it.minecraft == target.substringBeforeLast('-') }
+
+/** A Paper/Folia plugin target. Plugin code is shared; only the API and layout differ. */
+data class PaperTarget(
+    val minecraft: String,
+    val api: String,
+    val apiVersion: String,
+    val java: Int,
+    val terrain: Terrain,
+) {
+    val name get() = "$minecraft-paper"
+    val controller get() = "paper"
+    val source get() = "paper"
+    val script get() = "build.gradle.kts"
+}
+
+/**
+ * Paper builds are published for releases that have a resolvable Paper API artifact.
+ * Paper has no 1.21.2, 26.1 or 26.3-pre builds, and the old 1.20.5 POM references an
+ * expired adventure-bom SNAPSHOT; those releases are skipped.
+ */
+val paperTargets = listOf(
+    PaperTarget("1.20.6", "1.20.6-R0.1-SNAPSHOT", "1.20", 21, Terrain.NBT),
+    PaperTarget("1.21", "1.21-R0.1-SNAPSHOT", "1.21", 21, Terrain.NBT),
+    PaperTarget("1.21.1", "1.21.1-R0.1-SNAPSHOT", "1.21", 21, Terrain.NBT),
+    PaperTarget("1.21.3", "1.21.3-R0.1-SNAPSHOT", "1.21", 21, Terrain.NBT),
+    PaperTarget("1.21.4", "1.21.4-R0.1-SNAPSHOT", "1.21", 21, Terrain.NBT),
+    PaperTarget("1.21.5", "1.21.5-R0.1-SNAPSHOT", "1.21", 21, Terrain.FIXED_PALETTES),
+    PaperTarget("1.21.6", "1.21.6-R0.1-SNAPSHOT", "1.21", 21, Terrain.FIXED_PALETTES),
+    PaperTarget("1.21.7", "1.21.7-R0.1-SNAPSHOT", "1.21", 21, Terrain.FIXED_PALETTES),
+    PaperTarget("1.21.8", "1.21.8-R0.1-SNAPSHOT", "1.21", 21, Terrain.FIXED_PALETTES),
+    PaperTarget("1.21.9", "1.21.9-R0.1-SNAPSHOT", "1.21", 21, Terrain.FIXED_PALETTES),
+    PaperTarget("1.21.10", "1.21.10-R0.1-SNAPSHOT", "1.21", 21, Terrain.FIXED_PALETTES),
+    PaperTarget("1.21.11", "1.21.11-R0.1-SNAPSHOT", "1.21", 21, Terrain.FIXED_PALETTES),
+    PaperTarget("26.1.1", "26.1.1.build.29-alpha", "26.1", 25, Terrain.COMPACT),
+    PaperTarget("26.1.2", "26.1.2.build.74-stable", "26.1", 25, Terrain.COMPACT),
+    PaperTarget("26.2", "26.2.build.135-stable", "26.2", 25, Terrain.COMPACT),
+    PaperTarget("26.3", "26.3.build.278-stable", "26.3", 25, Terrain.COMPACT),
+    PaperTarget("26.4", "26.4.build.71-alpha", "26.4", 25, Terrain.BLOCK_BIOMES),
+    PaperTarget("26.4.1", "26.4.1.build.94-beta", "26.4", 25, Terrain.BLOCK_BIOMES),
+)
+
+fun paperFor(name: String) = paperTargets.singleOrNull { it.name == name }
